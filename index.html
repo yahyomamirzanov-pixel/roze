@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rosa en Python ❤️</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #000;
+    overflow: hidden;
+    font-family: Georgia, serif;
+}
+
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+}
+
+#controls {
+    position: fixed;
+    bottom: 15px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    color: #ffb5ce;
+    font: 12px Arial;
+    opacity: 0.6;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="rose"></canvas>
+
+<div id="controls">
+SPACE — Restart &nbsp; | &nbsp;
+P — Pause &nbsp; | &nbsp;
+R — New Rose
+</div>
+
+<script>
+const canvas = document.getElementById("rose");
+const ctx = canvas.getContext("2d");
+
+let W, H, scale;
+let time = 0;
+let paused = false;
+let seed = 1;
+
+const words = [
+    "love", "dream()", "hope",
+    "bloom()", "grow()", "♥",
+    "beautiful", "life", "create()"
+];
+
+const particles = [];
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    scale = Math.min(W / 1000, H / 800);
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+function random(min, max) {
+    return min + Math.random() * (max - min);
+}
+
+function ease(x) {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * (3 - 2 * x);
+}
+
+function text(x, y, value, size, color) {
+    ctx.font = size + "px Georgia";
+    ctx.fillStyle = color;
+    ctx.textAlign = "center";
+    ctx.fillText(value, x, y);
+}
+
+function glow(x, y, radius, color) {
+    const g = ctx.createRadialGradient(
+        x, y, 0, x, y, radius
+    );
+
+    g.addColorStop(0, color);
+    g.addColorStop(1, "transparent");
+
+    ctx.fillStyle = g;
+    ctx.fillRect(
+        x-radius, y-radius,
+        radius*2, radius*2
+    );
+}
+
+function drawStem(t, cx, base, top) {
+    const grow = ease(t / 5);
+
+    if (grow <= 0) return;
+
+    const end = base - (base-top)*grow;
+
+    ctx.save();
+    ctx.lineCap = "round";
+
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#18c878";
+
+    const gradient = ctx.createLinearGradient(
+        cx-10, base, cx+15, end
+    );
+
+    gradient.addColorStop(0, "#075b36");
+    gradient.addColorStop(1, "#49ef9b");
+
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = 7;
+
+    ctx.beginPath();
+    ctx.moveTo(cx, base);
+    ctx.quadraticCurveTo(
+        cx+35, (base+end)/2,
+        cx, end
+    );
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+
+    // Leaves
+    for (let i=0; i<4; i++) {
+        let appear = ease((t-3-i*0.4)/2);
+
+        if (appear <= 0) continue;
+
+        let y = base-(base-top)*(0.2+i*0.17);
+        let side = i%2===0 ? -1 : 1;
+
+        ctx.save();
+        ctx.translate(cx, y);
+        ctx.scale(side*appear, appear);
+
+        ctx.fillStyle = "#159653";
+        ctx.shadowBlur = 14;
+        ctx.shadowColor = "#20d879";
+
+        ctx.beginPath();
+        ctx.moveTo(0,0);
+        ctx.quadraticCurveTo(65,-45,85,-10);
+        ctx.quadraticCurveTo(55,25,0,0);
+        ctx.fill();
+
+        ctx.strokeStyle = "#76f5a7";
+        ctx.lineWidth = 1.5;
+
+        ctx.beginPath();
+        ctx.moveTo(0,0);
+        ctx.quadraticCurveTo(40,-12,85,-10);
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    ctx.restore();
+}
+
+function drawPetal(x,y,angle,size,color,open,word) {
+    ctx.save();
+
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    ctx.scale(size, size);
+
+    ctx.globalAlpha = open;
+
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = color;
+
+    const gradient = ctx.createLinearGradient(
+        0,-100,0,40
+    );
+
+    gradient.addColorStop(0, "#fff0f5");
+    gradient.addColorStop(0.25, color);
+    gradient.addColorStop(1, "#8e103d");
+
+    ctx.fillStyle = gradient;
+
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+
+    ctx.bezierCurveTo(
+        -75,-35,
+        -65,-140,
+        0,-150
+    );
+
+    ctx.bezierCurveTo(
+        65,-140,
+        75,-35,
+        0,0
+    );
+
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+
+    ctx.strokeStyle = "rgba(255,210,230,0.45)";
+    ctx.lineWidth = 1;
+
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.quadraticCurveTo(0,-70,0,-140);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffe0ed";
+    ctx.font = "italic 12px Georgia";
+    ctx.textAlign = "center";
+    ctx.fillText(word,0,-65);
+
+    ctx.restore();
+}
+
+function drawFlower(t,cx,cy) {
+    const colors = [
+        "#ed174f",
+        "#ff398e",
+        "#ff65ae",
+        "#ff9bc7",
+        "#ffb5d2"
+    ];
+
+    const layers = [
+        {count: 11, radius: 70, size: 1.0, delay: 0},
+        {count: 10, radius: 52, size: 0.82, delay: 2},
+        {count: 9, radius: 34, size: 0.65, delay: 4},
+        {count: 7, radius: 18, size: 0.45, delay: 6}
+    ];
+
+    layers.forEach((layer,index) => {
+        const open = ease(
+            (t-6.5-layer.delay)/7
+        );
+
+        if (open <= 0) return;
+
+        for(let i=0;i<layer.count;i++) {
+            const angle =
+                i*Math.PI*2/layer.count +
+                index*0.3;
+
+            const spread = open;
+
+            const x = cx + Math.cos(angle) *
+                layer.radius * spread;
+
+            const y = cy + Math.sin(angle) *
+                layer.radius * spread * 0.55;
+
+            const size = layer.size *
+                (0.4+0.6*open);
+
+            const word = words[
+                (i+index*3+seed)%words.length
+            ];
+
+            drawPetal(
+                x,y,angle+Math.PI/2,
+                size,
+                colors[index],
+                open,
+                word
+            );
+        }
+    });
+
+    const center = ease((t-13)/3);
+
+    if(center>0) {
+        glow(cx,cy,55*center,"rgba(255,180,70,0.4)");
+
+        for(let i=0;i<35;i++) {
+            const a = i*2.399;
+            const r = 28*Math.sqrt((i+1)/35);
+
+            const x = cx+Math.cos(a)*r*center;
+            const y = cy+Math.sin(a)*r*center*0.6;
+
+            ctx.fillStyle = i%3===0 ?
+                "#fff2a0" : "#ffbc55";
+
+            ctx.beginPath();
+            ctx.arc(x,y,2.2*center,0,Math.PI*2);
+            ctx.fill();
+        }
+    }
+}
+
+function createDust() {
+    particles.length = 0;
+
+    for(let i=0;i<120;i++) {
+        particles.push({
+            x: random(0,1000),
+            y: random(0,800),
+            r: random(1,3),
+            speed: random(5,18),
+            phase: random(0,Math.PI*2)
+        });
+    }
+}
+
+function drawDust(t) {
+    particles.forEach(p => {
+        const x = p.x + Math.sin(t*0.5+p.phase)*15;
+        const y = (p.y-t*p.speed+10000)%800;
+
+        const alpha =
+            0.3+0.5*Math.sin(t*2+p.phase)**2;
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = "#ffb5d2";
+
+        ctx.beginPath();
+        ctx.arc(x,y,p.r,0,Math.PI*2);
+        ctx.fill();
+    });
+
+    ctx.globalAlpha = 1;
+}
+
+function draw(t) {
+    ctx.setTransform(
+        Math.min(window.devicePixelRatio||1,2),
+        0,0,
+        Math.min(window.devicePixelRatio||1,2),
+        0,0
+    );
+
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0,0,W,H);
+
+    ctx.save();
+
+    ctx.translate(
+        (W-1000*scale)/2,
+        (H-800*scale)/2
+    );
+
+    ctx.scale(scale,scale);
+
+    drawDust(t);
+
+    const cx = 500;
+    const cy = 265;
+
+    glow(cx,cy,230,
+        "rgba(150,10,60,0.12)");
+
+    drawStem(t,cx,715,cy+90);
+    drawFlower(t,cx,cy);
+
+    // Sparkles
+    if(t>14) {
+        for(let i=0;i<12;i++) {
+            const a = t*0.4+i*Math.PI/6;
+            const x = cx+Math.cos(a)*random(170,220);
+            const y = cy+Math.sin(a)*100;
+
+            glow(x,y,10,"rgba(255,220,240,0.3)");
+
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(x-1,y-1,3,3);
+        }
+    }
+
+    // Final message
+    const alpha = ease((t-24)/3);
+
+    if(alpha>0) {
+        ctx.globalAlpha = alpha;
+        text(
+            500, 765,
+            "Hay cosas que también se pueden programar con el corazón.",
+            21,
+            "#ffc5d9"
+        );
+        ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+}
+
+function animate() {
+    if(!paused) {
+        time += 1/60;
+    }
+
+    draw(time);
+    requestAnimationFrame(animate);
+}
+
+window.addEventListener("keydown",e=>{
+    if(e.code==="Space") {
+        time=0;
+        e.preventDefault();
+    }
+
+    if(e.key.toLowerCase()==="p") {
+        paused=!paused;
+    }
+
+    if(e.key.toLowerCase()==="r") {
+        seed++;
+        createDust();
+        time=0;
+    }
+});
+
+createDust();
+animate();
+</script>
+
+</body>
+</html>
